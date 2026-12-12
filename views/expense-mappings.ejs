@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Expense Tracker - Mappings</title>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
+    <link rel="stylesheet" href="https://ajax.googleapis.com/ajax/libs/jqueryui/1.14.1/themes/smoothness/jquery-ui.css">
+    <link rel='stylesheet' href='/stylesheets/style.css' />
+  </head>
+  <body>
+    <div class="wide-container">
+      <div class="row">
+        <div class="col-12 content">
+          <h1>Expense Tracker</h1>
+          <p>
+            <a href="/">Add expense</a> &middot;
+            <a href="/list-expenses">View all expenses</a>
+          </p>
+
+          <div id="statusMessage" class="alert d-none" role="alert"></div>
+
+          <!-- New mapping -->
+          <h3>New Mapping</h3>
+          <p class="text-muted small mb-2">
+            Category &rarr; <code>expense_categories.name</code>,
+            Class &rarr; <code>budget_items.category</code>,
+            Unit &rarr; <code>budget_sub_items.unit</code>,
+            Sub Category &rarr; <code>budget_sub_items.name</code>.
+            Missing categories and budget items are created when you save.
+          </p>
+          <form id="newMappingForm" class="row g-2 align-items-end mb-4">
+            <div class="col-12 col-md-3">
+              <label for="newCategory" class="form-label">Category</label>
+              <input type="text" id="newCategory" class="form-control" data-field="category" required>
+            </div>
+            <div class="col-12 col-md-3">
+              <label for="newClass" class="form-label">Class</label>
+              <input type="text" id="newClass" class="form-control" data-field="class" required>
+            </div>
+            <div class="col-12 col-md-2">
+              <label for="newUnit" class="form-label">Unit</label>
+              <input type="text" id="newUnit" class="form-control" data-field="unit" required>
+            </div>
+            <div class="col-12 col-md-3">
+              <label for="newSubCategory" class="form-label">Sub Category <span class="text-muted small">(optional)</span></label>
+              <input type="text" id="newSubCategory" class="form-control" data-field="sub_category">
+            </div>
+            <div class="col-12 col-md-1 text-end">
+              <button type="submit" class="btn btn-primary w-100">Add</button>
+            </div>
+          </form>
+
+          <!-- Mappings table -->
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <h3 class="mb-0">Mappings <span id="mappingCount" class="text-muted fs-6"></span></h3>
+            <input type="search" id="mappingFilter" class="form-control form-control-sm filter-input" placeholder="Filter mappings...">
+          </div>
+          <div class="table-responsive mb-5">
+            <table class="table table-striped table-sm align-middle editable-table">
+              <thead>
+                <tr>
+                  <th>Category</th>
+                  <th>Class</th>
+                  <th>Unit</th>
+                  <th>Sub Category</th>
+                  <th class="text-end">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="mappingsBody">
+                <tr><td colspan="5" class="text-muted">Loading...</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Categories table -->
+          <h3>Categories</h3>
+          <p class="text-muted small mb-2">
+            Rows in <code>expense_categories</code>. Renaming a category also renames it in the mappings.
+            A category can only be deleted when no expense or mapping uses it.
+          </p>
+          <form id="newCategoryForm" class="row g-2 mb-3">
+            <div class="col">
+              <input type="text" id="newCategoryName" class="form-control" placeholder="New category name" required>
+            </div>
+            <div class="col-auto">
+              <button type="submit" class="btn btn-primary">Add Category</button>
+            </div>
+          </form>
+          <div class="table-responsive">
+            <table class="table table-striped table-sm align-middle editable-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th class="text-center">Expenses</th>
+                  <th class="text-center">Mappings</th>
+                  <th class="text-end">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="categoriesBody">
+                <tr><td colspan="4" class="text-muted">Loading...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+    <script src="https://ajax.googleapis.com/ajax/libs/jqueryui/1.14.1/jquery-ui.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script>
+    <script>
+      $(function () {
+        const FIELDS = ["category", "class", "unit", "sub_category"];
+        let mappings = [];
+        let categoryList = [];
+        const options = { category: [], class: [], unit: [], sub_category: [] };
+        let budgetSubItems = [];
+
+        function unique(values) {
+          return [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+        }
+
+        function showStatus(message, type) {
+          $("#statusMessage")
+            .removeClass("d-none alert-success alert-danger alert-warning")
+            .addClass("alert-" + (type || "success"))
+            .text(message);
+          if (type !== "danger") {
+            clearTimeout(showStatus.timer);
+            showStatus.timer = setTimeout(() => $("#statusMessage").addClass("d-none"), 6000);
+          }
+        }
+
+        async function postJSON(url, body) {
+          const response = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+          });
+          if (!response.ok) throw new Error("Request failed (" + response.status + ")");
+          const result = await response.json();
+          if (result.status !== "OK") throw new Error(result.error || "Request failed");
+          return result;
+        }
+
+        function suggestionsFor(field) {
+          const fromMappings = mappings.map(m => m[field]);
+          return unique(options[field].concat(fromMappings));
+        }
+
+        function attachAutocomplete($input) {
+          const field = $input.data("field");
+          $input.autocomplete({
+            minLength: 0,
+            source: function (request, response) {
+              response($.ui.autocomplete.filter(suggestionsFor(field), request.term));
+            },
+            select: function (event, ui) {
+              $input.val(ui.item.value).trigger("input");
+              // Picking an existing budget sub item fills its unit.
+              if (field === "sub_category") {
+                const match = budgetSubItems.find(s => s.name === ui.item.value);
+                const $unit = $input.closest("tr, form").find("[data-field='unit']");
+                if (match && match.unit && !$unit.val().trim()) $unit.val(match.unit).trigger("input");
+              }
+              return false;
+            }
+          }).on("focus", function () {
+            $(this).autocomplete("search", $(this).val());
+          });
+        }
+
+        /* ---------------- Mappings ---------------- */
+
+        function mappingFromRow($row) {
+          const mapping = {};
+          FIELDS.forEach(field => mapping[field] = $row.find("[data-field='" + field + "']").val().trim());
+          return mapping;
+        }
+
+        function renderMappings() {
+          const filter = $("#mappingFilter").val().trim().toLowerCase();
+          const $body = $("#mappingsBody").empty();
+          const visible = mappings
+            .map((mapping, index) => ({ mapping, index }))
+            .filter(({ mapping }) => !filter || FIELDS.some(f => (mapping[f] || "").toLowerCase().includes(filter)));
+
+          $("#mappingCount").text("(" + mappings.length + ")");
+
+          if (!visible.length) {
+            $body.append($("<tr>").append($("<td colspan='5' class='text-muted'>").text(mappings.length ? "No mappings match the filter." : "No mappings yet.")));
+            return;
+          }
+
+          visible.forEach(({ mapping, index }) => {
+            const $row = $("<tr>").attr("data-index", index);
+            FIELDS.forEach(field => {
+              const $input = $("<input type='text' class='form-control form-control-sm'>")
+                .attr("data-field", field)
+                .attr("placeholder", field === "sub_category" ? "(optional)" : "")
+                .val(mapping[field] || "");
+              $row.append($("<td>").append($input));
+              attachAutocomplete($input);
+            });
+            $row.append(
+              $("<td class='text-end text-nowrap'>").append(
+                $("<button type='button' class='btn btn-sm btn-success save-mapping-btn' disabled>").text("Save"), " ",
+                $("<button type='button' class='btn btn-sm btn-danger delete-mapping-btn'>").text("Delete")
+              )
+            );
+            $body.append($row);
+          });
+        }
+
+        function loadMappings() {
+          return $.getJSON("/get-expense-mappings").then(data => {
+            if (data.status !== "OK") throw new Error(data.error);
+            mappings = data.data;
+            renderMappings();
+          }).catch(err => showStatus("Failed to load mappings: " + (err.message || err.statusText || ""), "danger"));
+        }
+
+        $("#mappingFilter").on("input", renderMappings);
+
+        // Enable Save only when a row has changed.
+        $("#mappingsBody").on("input", "input", function () {
+          const $row = $(this).closest("tr");
+          const original = mappings[$row.data("index")];
+          const current = mappingFromRow($row);
+          const changed = FIELDS.some(f => (original[f] || "") !== current[f]);
+          $row.toggleClass("table-warning", changed);
+          $row.find(".save-mapping-btn").prop("disabled", !changed);
+        });
+
+        $("#mappingsBody").on("keydown", "input", function (event) {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            $(this).closest("tr").find(".save-mapping-btn:enabled").trigger("click");
+          }
+        });
+
+        $("#mappingsBody").on("click", ".save-mapping-btn", async function () {
+          const $row = $(this).closest("tr");
+          const original = mappings[$row.data("index")];
+          const mapping = mappingFromRow($row);
+          if (!mapping.category || !mapping.class || !mapping.unit) {
+            showStatus("Category, Class and Unit are required.", "danger");
+            return;
+          }
+          $(this).prop("disabled", true);
+          try {
+            const result = await postJSON("/save-expense-mapping", Object.assign({}, mapping, { original }));
+            mappings = result.data;
+            renderMappings();
+            showStatus(result.message, "success");
+            loadOptions();
+          } catch (err) {
+            $(this).prop("disabled", false);
+            showStatus(err.message, "danger");
+          }
+        });
+
+        $("#mappingsBody").on("click", ".delete-mapping-btn", async function () {
+          const original = mappings[$(this).closest("tr").data("index")];
+          if (!window.confirm('Delete mapping "' + original.category + " / " + original.class + " / " + original.unit + '"?')) return;
+          try {
+            const result = await postJSON("/delete-expense-mapping", { original });
+            mappings = result.data;
+            renderMappings();
+            showStatus(result.message, "success");
+            loadCategories();
+          } catch (err) {
+            showStatus(err.message, "danger");
+          }
+        });
+
+        $("#newMappingForm").on("submit", async function (event) {
+          event.preventDefault();
+          const mapping = mappingFromRow($(this));
+          try {
+            const result = await postJSON("/save-expense-mapping", mapping);
+            mappings = result.data;
+            this.reset();
+            renderMappings();
+            showStatus(result.message, "success");
+            loadOptions();
+          } catch (err) {
+            showStatus(err.message, "danger");
+          }
+        });
+
+        $("#newMappingForm input").each(function () { attachAutocomplete($(this)); });
+
+        /* ---------------- Categories ---------------- */
+
+        function renderCategories() {
+          const $body = $("#categoriesBody").empty();
+          if (!categoryList.length) {
+            $body.append("<tr><td colspan='4' class='text-muted'>No categories yet.</td></tr>");
+            return;
+          }
+          categoryList.forEach(category => {
+            const $row = $("<tr>").attr("data-id", category.id);
+            const $input = $("<input type='text' class='form-control form-control-sm category-name'>").val(category.name);
+            const inUse = category.expense_count > 0 || category.mapping_count > 0;
+            $row.append(
+              $("<td>").append($input),
+              $("<td class='text-center'>").text(category.expense_count),
+              $("<td class='text-center'>").text(category.mapping_count),
+              $("<td class='text-end text-nowrap'>").append(
+                $("<button type='button' class='btn btn-sm btn-success save-category-btn' disabled>").text("Save"), " ",
+                $("<button type='button' class='btn btn-sm btn-danger delete-category-btn'>")
+                  .text("Delete")
+                  .prop("disabled", inUse)
+                  .attr("title", inUse ? "In use by expenses or mappings" : "")
+              )
+            );
+            $body.append($row);
+          });
+        }
+
+        function loadCategories() {
+          return $.getJSON("/get-category-list").then(data => {
+            if (data.status !== "OK") throw new Error(data.error);
+            categoryList = data.data;
+            options.category = categoryList.map(c => c.name);
+            renderCategories();
+          }).catch(err => showStatus("Failed to load categories: " + (err.message || err.statusText || ""), "danger"));
+        }
+
+        $("#categoriesBody").on("input", ".category-name", function () {
+          const $row = $(this).closest("tr");
+          const category = categoryList.find(c => String(c.id) === String($row.data("id")));
+          const changed = $(this).val().trim() !== category.name;
+          $row.toggleClass("table-warning", changed);
+          $row.find(".save-category-btn").prop("disabled", !changed || !$(this).val().trim());
+        });
+
+        $("#categoriesBody").on("keydown", ".category-name", function (event) {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            $(this).closest("tr").find(".save-category-btn:enabled").trigger("click");
+          }
+        });
+
+        $("#categoriesBody").on("click", ".save-category-btn", async function () {
+          const $row = $(this).closest("tr");
+          const name = $row.find(".category-name").val().trim();
+          try {
+            const result = await postJSON("/save-category", { id: $row.data("id"), name });
+            showStatus(result.message, "success");
+            await Promise.all([loadCategories(), loadMappings()]);
+          } catch (err) {
+            showStatus(err.message, "danger");
+          }
+        });
+
+        $("#categoriesBody").on("click", ".delete-category-btn", async function () {
+          const $row = $(this).closest("tr");
+          const category = categoryList.find(c => String(c.id) === String($row.data("id")));
+          if (!window.confirm('Delete category "' + category.name + '"?')) return;
+          try {
+            const result = await postJSON("/delete-category", { id: category.id });
+            showStatus(result.message, "success");
+            loadCategories();
+          } catch (err) {
+            showStatus(err.message, "danger");
+          }
+        });
+
+        $("#newCategoryForm").on("submit", async function (event) {
+          event.preventDefault();
+          try {
+            const result = await postJSON("/save-category", { name: $("#newCategoryName").val().trim() });
+            this.reset();
+            showStatus(result.message, "success");
+            loadCategories();
+          } catch (err) {
+            showStatus(err.message, "danger");
+          }
+        });
+
+        /* ---------------- Budget options ---------------- */
+
+        function loadOptions() {
+          loadCategories();
+          return $.getJSON("/get-budget-options").then(data => {
+            if (data.status !== "OK") throw new Error(data.error);
+            options.class = data.data.classes.map(row => row.class);
+            options.unit = data.data.units.map(row => row.unit);
+            budgetSubItems = data.data.sub_items || [];
+            options.sub_category = budgetSubItems.map(row => row.name);
+          }).catch(err => showStatus("Failed to load classes and units: " + (err.message || err.statusText || ""), "danger"));
+        }
+
+        loadMappings().then(loadOptions);
+      });
+    </script>
+  </body>
+</html>
