@@ -1,3 +1,6 @@
 node_modules
 secret-config.json
 public/javascripts/expense-mappings.js
+data/expense-mappings.json
+data/expense-mappings.json.tmp
+data/expense-mappings.js
