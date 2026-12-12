@@ -89,24 +89,18 @@ router.post('/add-expense', async (req, res) => {
 
     const categoryId = await categories.checksertCategory(category_name);
 
-  let query = 'INSERT INTO expense_tracker (amount, category_id, `class`, unit) VALUES (?, ?, ?, ?)';
-  const params = [amount, category_id, expenseClass, unit];
+    let query = 'INSERT INTO expense_tracker (amount, category_id, `class`, unit) VALUES (?, ?, ?, ?)';
+    const params = [amount, category_id, expenseClass, unit];
 
-  if (created_at !== undefined) {
-    query = 'INSERT INTO expense_tracker (amount, category_id, `class`, unit, created_at) VALUES (?, ?, ?, ?, ?)';
-    params.push(created_at);
-  }
-
-  con.query(query, params, (err, result) => {
-    if (err) {
-      console.log('Error inserting expense:', err);
-      return res.render('add-expense', { message: 'Error adding expense to database.' });
+    if (created_at !== undefined) {
+      query = 'INSERT INTO expense_tracker (amount, category_id, `class`, unit, created_at) VALUES (?, ?, ?, ?, ?)';
+      params.push(created_at);
     }
 
+    await con2.query(query, [amount, categoryId, expenseClass, unit, id]);
     res.render('add-expense', { message: 'Expense added successfully!' });
-  } catch (err) {
-    console.log('Error adding expense:', err);
-    res.render('add-expense', { message: 'Error adding expense to database.' });
+  } catch(err) {
+    return res.render('add-expense', { message: 'Error adding expense to database.' });
   }
 });
 
