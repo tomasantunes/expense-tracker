@@ -19,6 +19,16 @@ function errorMessage(err, fallback) {
   if (err && err.sqlMessage) return fallback + ' (' + err.sqlMessage + ')';
   return fallback;
 }
+// Expects the format sent by the datetime picker: YYYY-MM-DD HH:MM:SS
+function isValidDateTime(value) {
+  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) {
+    return false;
+  }
+
+  // Dates like 2026-02-31 are either invalid or roll over to another day
+  const date = new Date(value.replace(' ', 'T') + 'Z');
+  return !isNaN(date) && date.toISOString().slice(0, 19).replace('T', ' ') === value;
+}
 
 router.get('/login', (req, res) => {
   var token = req.query.token;
@@ -34,7 +44,14 @@ router.get('/', function(req, res, next) {
   if (!req.session.isLoggedIn) {
     return res.status(401).send('Invalid Authorization');
   }
-  res.render('index');
+  res.render('index', { fullMode: false });
+});
+
+router.get('/full-mode', function(req, res, next) {
+  if (!req.session.isLoggedIn) {
+    return res.status(401).send('Invalid Authorization');
+  }
+  res.render('index', { fullMode: true });
 });
 
 router.post('/add-expense', async (req, res) => {
@@ -42,7 +59,7 @@ router.post('/add-expense', async (req, res) => {
     return res.render('add-expense', { message: 'Invalid Authorization' });
   }
 
-  var { amount, category_name, class: expenseClass, unit } = req.body;
+  var { amount, category_id, category_name, class: expenseClass, unit, created_at } = req.body;
   category_name = (category_name || '').trim();
   expenseClass = (expenseClass || '').trim();
   unit = (unit || '').trim();
@@ -59,6 +76,11 @@ router.post('/add-expense', async (req, res) => {
     return res.render('add-expense', { message: 'Class and unit are required' });
   }
 
+  // Only sent by Full Mode, otherwise the database sets the current date
+  if (created_at !== undefined && !isValidDateTime(created_at)) {
+    return res.render('add-expense', { message: 'A valid date and time is required' });
+  }
+
   try {
     const budgetError = await budget.validateClassAndUnit(expenseClass, unit);
     if (budgetError) {
@@ -67,8 +89,19 @@ router.post('/add-expense', async (req, res) => {
 
     const categoryId = await categories.checksertCategory(category_name);
 
-    const query = 'INSERT INTO expense_tracker (amount, category_id, `class`, unit) VALUES (?, ?, ?, ?)';
-    await con2.query(query, [amount, categoryId, expenseClass, unit]);
+  let query = 'INSERT INTO expense_tracker (amount, category_id, `class`, unit) VALUES (?, ?, ?, ?)';
+  const params = [amount, category_id, expenseClass, unit];
+
+  if (created_at !== undefined) {
+    query = 'INSERT INTO expense_tracker (amount, category_id, `class`, unit, created_at) VALUES (?, ?, ?, ?, ?)';
+    params.push(created_at);
+  }
+
+  con.query(query, params, (err, result) => {
+    if (err) {
+      console.log('Error inserting expense:', err);
+      return res.render('add-expense', { message: 'Error adding expense to database.' });
+    }
 
     res.render('add-expense', { message: 'Expense added successfully!' });
   } catch (err) {
@@ -82,7 +115,7 @@ router.post('/edit-expense', async (req, res) => {
     return res.json({ status: "NOK", error: 'Invalid Authorization' });
   }
 
-  var { id, amount, category_name, class: expenseClass, unit } = req.body;
+  var { id, amount, category_name, class: expenseClass, unit, created_at } = req.body;
   category_name = (category_name || '').trim();
   expenseClass = (expenseClass || '').trim();
   unit = (unit || '').trim();
@@ -99,6 +132,10 @@ router.post('/edit-expense', async (req, res) => {
     return res.json({ status: "NOK", error: 'Class and unit are required' });
   }
 
+  if (!isValidDateTime(created_at)) {
+    return res.json({ status: "NOK", error: 'A valid date and time is required' });
+  }
+
   try {
     const budgetError = await budget.validateClassAndUnit(expenseClass, unit);
     if (budgetError) {
@@ -109,7 +146,6 @@ router.post('/edit-expense', async (req, res) => {
 
     const query = 'UPDATE expense_tracker SET amount = ?, category_id = ?, `class` = ?, unit = ? WHERE id = ?';
     await con2.query(query, [amount, categoryId, expenseClass, unit, id]);
-
     res.json({ status: "OK", message: 'Expense updated successfully!' });
   } catch (err) {
     console.log('Error updating expense:', err);

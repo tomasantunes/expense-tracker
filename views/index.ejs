@@ -8,6 +8,9 @@
 
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
     <link rel="stylesheet" href="https://ajax.googleapis.com/ajax/libs/jqueryui/1.14.1/themes/smoothness/jquery-ui.css">
+    <% if (fullMode) { %>
+    <link rel="stylesheet" href="/flatpickr/airbnb.css">
+    <% } %>
     <link rel='stylesheet' href='/stylesheets/style.css' />
   </head>
   <body>
@@ -33,11 +36,25 @@
               <label for="unit" class="form-label">Unit</label>
               <input type="text" id="unit" name="unit" class="form-control" required>
             </div>
+            <% if (fullMode) { %>
+            <div class="form-group mb-2">
+              <label for="created_at" class="form-label">Date and Time</label>
+              <input type="text" id="created_at" name="created_at" class="form-control" required>
+            </div>
+            <% } %>
             <div class="text-end">
               <button type="submit" class="btn btn-primary">Add Expense</button>
             </div>
           </form>
           <p><a href="/list-expenses">View all expenses</a> &middot; <a href="/expense-mappings">Configure mappings</a></p>
+          <p>
+            <a href="/list-expenses">View all expenses</a> |
+            <% if (fullMode) { %>
+            <a href="/">Back</a>
+            <% } else { %>
+            <a href="/full-mode">Full Mode</a>
+            <% } %>
+          </p>
         </div>
       </div>
     </div>
@@ -57,6 +74,10 @@
         window.expenseMappings = data.data;
       });
     </script>
+    <% if (fullMode) { %>
+    <script src="/flatpickr/flatpickr.min.js"></script>
+    <% } %>
+    <script src="/javascripts/expense-mappings.js"></script>
 
     <script>
       $(function () {
@@ -64,6 +85,18 @@
         let categories = [];
         let classes = [];
         let units = [];
+
+        <% if (fullMode) { %>
+        flatpickr("#created_at", {
+          enableTime: true,
+          enableSeconds: true,
+          time_24hr: true,
+          minuteIncrement: 1,
+          dateFormat: "Y-m-d H:i:S",
+          defaultDate: new Date(),
+          disableMobile: true
+        });
+        <% } %>
 
         function unique(values) {
           return [...new Set(values)].sort((a, b) => a.localeCompare(b));
@@ -201,7 +234,16 @@
           if (!classExists || !unitExists) {
             event.preventDefault();
             alert("The selected class or unit does not exist in the budget.");
+            return;
           }
+
+          <% if (fullMode) { %>
+          // flatpickr makes the input readonly, so the browser ignores "required"
+          if (!$("#created_at").val()) {
+            event.preventDefault();
+            alert("Date and time are required.");
+          }
+          <% } %>
         });
 
       });

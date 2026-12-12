@@ -8,6 +8,7 @@
 
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
     <link rel="stylesheet" href="https://ajax.googleapis.com/ajax/libs/jqueryui/1.14.1/themes/smoothness/jquery-ui.css">
+    <link rel="stylesheet" href="/flatpickr/airbnb.css">
     <link rel='stylesheet' href='/stylesheets/style.css' />
   </head>
   <body>
@@ -46,6 +47,7 @@
                       data-category-name="<%= expense.category_name %>"
                       data-class="<%= expense.class || '' %>"
                       data-unit="<%= expense.unit || '' %>"
+                      data-created-at="<%= expense.created_at || '' %>"
                     >
                       Edit
                     </button>
@@ -95,6 +97,21 @@
                 <label for="editUnit" class="form-label">Unit</label>
                 <input type="text" class="form-control" id="editUnit" name="unit" required>
               </div>
+
+              <div class="mb-3">
+                <label for="editClass" class="form-label">Class</label>
+                <input type="text" class="form-control" id="editClass" name="class" required>
+              </div>
+
+              <div class="mb-3">
+                <label for="editUnit" class="form-label">Unit</label>
+                <input type="text" class="form-control" id="editUnit" name="unit" required>
+              </div>
+
+              <div class="mb-3">
+                <label for="editCreatedAt" class="form-label">Date and Time</label>
+                <input type="text" class="form-control" id="editCreatedAt" name="created_at" required>
+              </div>
             </form>
           </div>
           <div class="modal-footer">
@@ -120,6 +137,11 @@
         window.expenseMappings = data.data;
       });
     </script>
+    <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+    <script src="https://ajax.googleapis.com/ajax/libs/jqueryui/1.14.1/jquery-ui.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script>
+    <script src="/flatpickr/flatpickr.min.js"></script>
+    <script src="/javascripts/expense-mappings.js"></script>
     <script>
       document.addEventListener("DOMContentLoaded", function () {
         const editExpenseModalElement = document.getElementById("editExpenseModal");
@@ -213,6 +235,103 @@
           configureAutocomplete("#editClass", "class", classes);
           configureAutocomplete("#editUnit", "unit", units);
         });
+        const editCategoryNameInput = document.getElementById("editCategoryName");
+        const editClassInput = document.getElementById("editClass");
+        const editUnitInput = document.getElementById("editUnit");
+        const editCreatedAtInput = document.getElementById("editCreatedAt");
+        const editCreatedAtPicker = flatpickr(editCreatedAtInput, {
+          enableTime: true,
+          enableSeconds: true,
+          time_24hr: true,
+          // also the "step" of the time inputs: above 1 it would block submitting the form
+          minuteIncrement: 1,
+          dateFormat: "Y-m-d H:i:S",
+          disableMobile: true,
+          // keep the calendar inside the modal, otherwise the modal steals focus from the time inputs
+          static: true
+        });
+        let categories = [];
+        let classes = [];
+        let units = [];
+
+        function unique(values) {
+          return [...new Set(values)].sort((a, b) => a.localeCompare(b));
+        }
+
+        function matchingMappings(excludedField) {
+          const selected = {
+            category: editCategoryNameInput.value.trim(),
+            class: editClassInput.value.trim(),
+            unit: editUnitInput.value.trim()
+          };
+
+          return window.expenseMappings.filter(mapping =>
+            Object.keys(selected).every(field =>
+              field === excludedField || !selected[field] ||
+              mapping[field].toLowerCase() === selected[field].toLowerCase()
+            )
+          );
+        }
+
+        function optionsFor(field, fallback) {
+          const mapped = unique(matchingMappings(field).map(mapping => mapping[field]));
+          return mapped.length ? mapped : fallback;
+        }
+
+        function fillUniqueMatches() {
+          const category = editCategoryNameInput.value.trim().toLowerCase();
+          const expenseClass = editClassInput.value.trim().toLowerCase();
+          let matches = window.expenseMappings.filter(mapping => mapping.category.toLowerCase() === category);
+
+          if (!matches.length && expenseClass) {
+            matches = window.expenseMappings.filter(mapping => mapping.class.toLowerCase() === expenseClass);
+          }
+
+          if (matches.length) {
+            const matchingClasses = unique(matches.map(mapping => mapping.class));
+            const matchingUnits = unique(matches.map(mapping => mapping.unit));
+            if (matchingClasses.length === 1) editClassInput.value = matchingClasses[0];
+            if (matchingUnits.length === 1) editUnitInput.value = matchingUnits[0];
+          }
+        }
+
+        function configureAutocomplete(selector, field, values) {
+          $(selector).autocomplete({
+            minLength: 0,
+            source: function(request, response) {
+              response($.ui.autocomplete.filter(optionsFor(field, values), request.term));
+            },
+            select: function(event, ui) {
+              $(selector).val(ui.item.value);
+              setTimeout(fillUniqueMatches, 0);
+              return false;
+            }
+          }).on("focus", function() {
+            $(this).autocomplete("search", "");
+          }).on("change", fillUniqueMatches);
+        }
+
+        $.getJSON("/get-categories", function(data) {
+          if (data.status === "NOK") {
+            alert("Failed to load categories.");
+            return;
+          }
+
+          categories = data.data.map(row => row.name).sort((a, b) => a.localeCompare(b));
+          configureAutocomplete("#editCategoryName", "category", categories);
+        });
+
+        $.getJSON("/get-budget-options", function(data) {
+          if (data.status === "NOK") {
+            alert("Failed to load classes and units.");
+            return;
+          }
+
+          classes = data.data.classes.map(row => row.class).sort((a, b) => a.localeCompare(b));
+          units = data.data.units.map(row => row.unit).sort((a, b) => a.localeCompare(b));
+          configureAutocomplete("#editClass", "class", classes);
+          configureAutocomplete("#editUnit", "unit", units);
+        });
 
         document.querySelectorAll(".edit-expense-btn").forEach(function (button) {
           button.addEventListener("click", function () {
@@ -221,7 +340,10 @@
             editCategoryNameInput.value = button.dataset.categoryName || "";
             editClassInput.value = button.dataset.class || "";
             editUnitInput.value = button.dataset.unit || "";
-
+            editCategoryNameInput.value = button.dataset.categoryName || "";
+            editClassInput.value = button.dataset.class || "";
+            editUnitInput.value = button.dataset.unit || "";
+            editCreatedAtPicker.setDate(button.dataset.createdAt || null);
             editExpenseModal.show();
           });
         });
@@ -236,12 +358,22 @@
             return;
           }
 
+          // flatpickr makes the input readonly, so the browser ignores "required"
+          if (!editCreatedAtInput.value) {
+            alert("Date and time are required.");
+            return;
+          }
+
           const payload = new URLSearchParams({
             id: editExpenseIdInput.value,
             amount: editAmountInput.value,
             category_name: editCategoryNameInput.value,
             class: editClassInput.value,
             unit: editUnitInput.value,
+            category_name: editCategoryNameInput.value,
+            class: editClassInput.value,
+            unit: editUnitInput.value,
+            created_at: editCreatedAtInput.value,
           });
 
           try {
