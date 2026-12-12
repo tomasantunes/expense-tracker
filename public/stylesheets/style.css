@@ -17,3 +17,18 @@ input[type="text"], input[type="number"], input[type="text"]:focus, input[type="
   max-width: 500px;
   margin: 0 auto;
 }
+
+.flatpickr-wrapper {
+  display: block;
+}
+
+/* Undo the form input background inside the date picker */
+.flatpickr-calendar input.numInput {
+  background-color: transparent;
+}
+
+/* Open above the field in the edit modal, so the time row stays on screen */
+.flatpickr-calendar.static {
+  top: auto;
+  bottom: calc(100% + 2px);
+}
